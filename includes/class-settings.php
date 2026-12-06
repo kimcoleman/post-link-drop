@@ -148,13 +148,29 @@ class Settings {
 	 * Render access token field.
 	 */
 	public function render_access_token_field() {
-		$value = get_option( 'post_link_drop_access_token', '' );
+		$value         = get_option( 'post_link_drop_access_token', '' );
+		$token_expires = (int) get_option( 'post_link_drop_token_expires', 0 );
 		?>
 		<input type="password" name="post_link_drop_access_token" id="post_link_drop_access_token" value="<?php echo esc_attr( $value ); ?>" class="regular-text" autocomplete="off">
 		<p class="description">
-			<?php esc_html_e( 'Your Instagram Graph API long-lived access token. Note: you must generate a new key and authenticate it here every 90 days to maintain a connection with your Instagram account.', 'post-link-drop' ); ?>
+			<?php esc_html_e( 'Your Instagram Graph API long-lived access token. The plugin refreshes it automatically each week. If a refresh fails and the token expires (60 days), generate a new token and paste it here.', 'post-link-drop' ); ?>
 			<a href="https://github.com/kimcoleman/post-link-drop?tab=readme-ov-file#getting-your-instagram-api-credentials" target="_blank" rel="noopener"><?php esc_html_e( 'Learn more', 'post-link-drop' ); ?></a>
 		</p>
+		<?php if ( $value ) : ?>
+			<p class="description">
+				<?php
+				if ( $token_expires ) {
+					printf(
+						/* translators: %s: Token expiration date. */
+						esc_html__( 'Token expires: %s', 'post-link-drop' ),
+						esc_html( date_i18n( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), $token_expires ) )
+					);
+				} else {
+					esc_html_e( 'Token expiration: unknown until the next automatic refresh.', 'post-link-drop' );
+				}
+				?>
+			</p>
+		<?php endif; ?>
 		<?php
 	}
 
@@ -356,6 +372,8 @@ class Settings {
 		if ( is_wp_error( $result ) ) {
 			$notice = 'connection_error';
 			update_option( 'post_link_drop_last_error', $result->get_error_message() );
+		} else {
+			delete_option( 'post_link_drop_last_error' );
 		}
 
 		$redirect = add_query_arg(
@@ -396,7 +414,7 @@ class Settings {
 				break;
 			case 'connection_error':
 				$class   = 'notice-error';
-				$message = __( 'Connection failed. Please check your access token and user ID.', 'post-link-drop' );
+				$message = __( 'Connection failed. See Last Error below for the details Instagram returned.', 'post-link-drop' );
 				break;
 			case 'rate_limited':
 				$class   = 'notice-warning';

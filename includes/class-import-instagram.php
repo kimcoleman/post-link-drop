@@ -23,6 +23,11 @@ class Import_Instagram {
 	const API_BASE = 'https://graph.instagram.com';
 
 	/**
+	 * Instagram Graph API version.
+	 */
+	const API_VERSION = 'v26.0';
+
+	/**
 	 * API fields to request.
 	 */
 	const MEDIA_FIELDS = 'id,caption,media_type,media_url,thumbnail_url,permalink,timestamp,children{media_type,media_url,thumbnail_url}';
@@ -45,30 +50,10 @@ class Import_Instagram {
 				'fields'       => 'id,username',
 				'access_token' => $access_token,
 			),
-			self::API_BASE . '/' . $user_id
+			self::API_BASE . '/' . self::API_VERSION . '/' . $user_id
 		);
 
-		$response = wp_remote_get(
-			$url,
-			array(
-				'timeout' => 30,
-			)
-		);
-
-		if ( is_wp_error( $response ) ) {
-			return $response;
-		}
-
-		$status_code = wp_remote_retrieve_response_code( $response );
-		$body        = wp_remote_retrieve_body( $response );
-		$data        = json_decode( $body, true );
-
-		if ( 200 !== $status_code ) {
-			$error_message = $data['error']['message'] ?? __( 'Unknown API error.', 'post-link-drop' );
-			return new \WP_Error( 'api_error', $error_message );
-		}
-
-		return $data;
+		return $this->api_get( $url, 30 );
 	}
 
 	/**
@@ -96,29 +81,159 @@ class Import_Instagram {
 			$args['after'] = $after;
 		}
 
-		$url = add_query_arg( $args, self::API_BASE . '/' . $user_id . '/media' );
+		$url = add_query_arg( $args, self::API_BASE . '/' . self::API_VERSION . '/' . $user_id . '/media' );
 
+		return $this->api_get( $url, 60 );
+	}
+
+	/**
+	 * Refresh the long-lived access token and store the new token.
+	 *
+	 * The token must be at least 24 hours old and not yet expired.
+	 *
+	 * @since TBD
+	 *
+	 * @return array|\WP_Error Refresh response or error.
+	 */
+	public function refresh_access_token() {
+		$access_token = get_option( 'post_link_drop_access_token', '' );
+
+		if ( empty( $access_token ) ) {
+			return new \WP_Error( 'missing_credentials', __( 'No access token to refresh.', 'post-link-drop' ) );
+		}
+
+		$url = add_query_arg(
+			array(
+				'grant_type'   => 'ig_refresh_token',
+				'access_token' => $access_token,
+			),
+			self::API_BASE . '/refresh_access_token'
+		);
+
+		$data = $this->api_get( $url, 30 );
+
+		if ( is_wp_error( $data ) ) {
+			return $data;
+		}
+
+		if ( empty( $data['access_token'] ) ) {
+			return new \WP_Error( 'api_error', __( 'Token refresh response did not include an access token.', 'post-link-drop' ) );
+		}
+
+		// Updating the token resets the stored expiry (see Jobs::on_token_change()), so set it after.
+		update_option( 'post_link_drop_access_token', sanitize_text_field( $data['access_token'] ) );
+
+		if ( ! empty( $data['expires_in'] ) ) {
+			update_option( 'post_link_drop_token_expires', time() + absint( $data['expires_in'] ) );
+		}
+
+		return $data;
+	}
+
+	/**
+	 * Make a GET request to the Instagram API.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $url     Request URL, including the access token.
+	 * @param int    $timeout Request timeout in seconds.
+	 * @return array|\WP_Error Decoded response data or error.
+	 */
+	private function api_get( $url, $timeout = 30 ) {
 		$response = wp_remote_get(
 			$url,
 			array(
-				'timeout' => 60,
+				'timeout' => $timeout,
 			)
 		);
 
 		if ( is_wp_error( $response ) ) {
-			return $response;
+			return new \WP_Error(
+				'http_error',
+				/* translators: %s: HTTP transport error message. */
+				sprintf( __( 'Could not reach Instagram: %s', 'post-link-drop' ), $response->get_error_message() )
+			);
 		}
 
 		$status_code = wp_remote_retrieve_response_code( $response );
 		$body        = wp_remote_retrieve_body( $response );
 		$data        = json_decode( $body, true );
 
-		if ( 200 !== $status_code ) {
-			$error_message = $data['error']['message'] ?? __( 'Unknown API error.', 'post-link-drop' );
-			return new \WP_Error( 'api_error', $error_message );
+		if ( 200 !== $status_code || ! is_array( $data ) ) {
+			return $this->build_api_error( $status_code, $body, $data );
 		}
 
 		return $data;
+	}
+
+	/**
+	 * Build a detailed error from a failed Instagram API response.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $status_code HTTP status code.
+	 * @param string $body        Raw response body.
+	 * @param mixed  $data        Decoded response body.
+	 * @return \WP_Error Error with the API's code, subcode, and trace ID in the message.
+	 */
+	private function build_api_error( $status_code, $body, $data ) {
+		$error = ( is_array( $data ) && isset( $data['error'] ) && is_array( $data['error'] ) ) ? $data['error'] : array();
+
+		if ( empty( $error ) ) {
+			$snippet = wp_strip_all_tags( (string) $body );
+			if ( strlen( $snippet ) > 300 ) {
+				$snippet = substr( $snippet, 0, 300 ) . '…';
+			}
+
+			return new \WP_Error(
+				'api_error',
+				/* translators: 1: HTTP status code, 2: response body excerpt. */
+				sprintf( __( 'Unexpected response from Instagram (HTTP %1$d): %2$s', 'post-link-drop' ), $status_code, '' !== $snippet ? $snippet : __( '(empty body)', 'post-link-drop' ) ),
+				array( 'status' => $status_code )
+			);
+		}
+
+		$code    = isset( $error['code'] ) ? (int) $error['code'] : 0;
+		$subcode = isset( $error['error_subcode'] ) ? (int) $error['error_subcode'] : 0;
+
+		$details = array( 'HTTP ' . $status_code );
+		if ( ! empty( $error['type'] ) ) {
+			$details[] = $error['type'];
+		}
+		if ( $code ) {
+			$details[] = 'code ' . $code;
+		}
+		if ( $subcode ) {
+			$details[] = 'subcode ' . $subcode;
+		}
+		if ( ! empty( $error['fbtrace_id'] ) ) {
+			$details[] = 'fbtrace_id ' . $error['fbtrace_id'];
+		}
+
+		$message = sprintf(
+			'%s (%s)',
+			$error['message'] ?? __( 'Unknown API error.', 'post-link-drop' ),
+			implode( ', ', $details )
+		);
+
+		if ( ! empty( $error['error_user_msg'] ) ) {
+			$message .= ' ' . $error['error_user_msg'];
+		}
+
+		// Code 190 is an invalid, expired, or revoked token.
+		if ( 190 === $code ) {
+			$message .= ' ' . __( 'Reconnect needed: confirm your Instagram account still has an accepted Instagram Tester role (if the app is in Development mode) and has not removed the app under Apps and websites, then generate a new token.', 'post-link-drop' );
+		}
+
+		return new \WP_Error(
+			'api_error',
+			$message,
+			array(
+				'status'  => $status_code,
+				'code'    => $code,
+				'subcode' => $subcode,
+			)
+		);
 	}
 
 	/**

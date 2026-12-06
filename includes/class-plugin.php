@@ -143,6 +143,7 @@ class Plugin {
 
 		// Schedule cron job if import is enabled.
 		$this->jobs->schedule_import();
+		$this->jobs->schedule_token_refresh();
 
 		// Set default options.
 		$defaults = array(
@@ -166,6 +167,7 @@ class Plugin {
 	public function deactivate() {
 		// Clear scheduled cron.
 		$this->jobs->unschedule_import();
+		$this->jobs->unschedule_token_refresh();
 
 		// Flush rewrite rules.
 		flush_rewrite_rules();
