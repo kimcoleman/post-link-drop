@@ -23,6 +23,20 @@ class Jobs {
 	const CRON_HOOK = 'post_link_drop_import_cron';
 
 	/**
+	 * Token refresh cron hook name.
+	 *
+	 * @since TBD
+	 */
+	const REFRESH_HOOK = 'post_link_drop_refresh_token_cron';
+
+	/**
+	 * Minimum time between automatic token refreshes.
+	 *
+	 * @since TBD
+	 */
+	const REFRESH_AFTER = 7 * DAY_IN_SECONDS;
+
+	/**
 	 * Constructor.
 	 */
 	public function __construct() {
@@ -30,6 +44,11 @@ class Jobs {
 		add_filter( 'cron_schedules', array( $this, 'add_cron_schedules' ) );
 		add_action( 'update_option_post_link_drop_import_enabled', array( $this, 'on_import_setting_change' ), 10, 2 );
 		add_action( 'update_option_post_link_drop_import_interval', array( $this, 'on_interval_change' ), 10, 2 );
+
+		add_action( self::REFRESH_HOOK, array( $this, 'run_token_refresh' ) );
+		add_action( 'init', array( $this, 'schedule_token_refresh' ) );
+		add_action( 'add_option_post_link_drop_access_token', array( $this, 'on_token_change' ) );
+		add_action( 'update_option_post_link_drop_access_token', array( $this, 'on_token_change' ) );
 	}
 
 	/**
@@ -168,5 +187,62 @@ class Jobs {
 	 */
 	public function is_scheduled() {
 		return (bool) wp_next_scheduled( self::CRON_HOOK );
+	}
+
+	/**
+	 * Schedule the daily token refresh check.
+	 *
+	 * @since TBD
+	 */
+	public function schedule_token_refresh() {
+		if ( ! wp_next_scheduled( self::REFRESH_HOOK ) ) {
+			wp_schedule_event( time() + HOUR_IN_SECONDS, 'daily', self::REFRESH_HOOK );
+		}
+	}
+
+	/**
+	 * Unschedule the token refresh check.
+	 *
+	 * @since TBD
+	 */
+	public function unschedule_token_refresh() {
+		wp_clear_scheduled_hook( self::REFRESH_HOOK );
+	}
+
+	/**
+	 * Refresh the access token if it was last set or refreshed more than REFRESH_AFTER ago.
+	 *
+	 * @since TBD
+	 */
+	public function run_token_refresh() {
+		if ( empty( get_option( 'post_link_drop_access_token', '' ) ) ) {
+			return;
+		}
+
+		$token_updated = (int) get_option( 'post_link_drop_token_updated', 0 );
+
+		if ( $token_updated && ( time() - $token_updated ) < self::REFRESH_AFTER ) {
+			return;
+		}
+
+		$result = post_link_drop()->importer->refresh_access_token();
+
+		if ( is_wp_error( $result ) ) {
+			update_option(
+				'post_link_drop_last_error',
+				/* translators: %s: Error message from the Instagram API. */
+				sprintf( __( 'Access token refresh failed: %s', 'post-link-drop' ), $result->get_error_message() )
+			);
+		}
+	}
+
+	/**
+	 * Record when the access token changed and clear its known expiry.
+	 *
+	 * @since TBD
+	 */
+	public function on_token_change() {
+		update_option( 'post_link_drop_token_updated', time() );
+		delete_option( 'post_link_drop_token_expires' );
 	}
 }

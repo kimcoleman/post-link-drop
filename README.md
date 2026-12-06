@@ -89,7 +89,7 @@ To complete setup, you must add your Instagram account as a tester:
 6.  Copy and save the token immediately. Meta will not show it again.
 7.  Also in Step 2, Meta will show your **Instagram User ID** (a numeric value).You need that for the plugin settings too.
 
-**Reminder:** Access tokens must be refreshed before they expire.They typically last around **60–90 days**, so set a reminder to regenerate every **60 days**.
+**Token refresh:** Long-lived tokens last **60 days**. Post Link Drop refreshes the saved token automatically about once a week (via WP-Cron), which extends it another 60 days each time. You only need to generate a new token if a refresh fails and the token expires, or if your Instagram account stops authorizing the app. The settings page shows the token's expiration date after the first refresh.
 
 ### Step 5: Enter Credentials in WordPress
 
@@ -210,7 +210,9 @@ Troubleshooting
 
 ### “Invalid Access Token”
 
+* The **Last Error** row on the settings page shows the full message from Instagram, including the error code, subcode, and `fbtrace_id`
 * Your token may have expired — generate a new long-lived token
+* **"The user has not authorized application"** (code 190) means your Instagram account de-authorized the Meta app, so new tokens from that app also fail. If the app is in Development mode, confirm your account still has an accepted **Instagram Tester** role. In Instagram, check that the app wasn't removed under **Apps and websites**. Then generate a new token
 * Confirm you're using an **Instagram Graph API** token (not Basic Display)
 * Verify the token has required permissions
 
@@ -245,7 +247,7 @@ No. The Instagram Graph API requires a Business or Creator account connected to 
 
 ### How often should I refresh my access token?
 
-Long-lived tokens are typically valid for 60–90 days. Regenerate every 60 days to avoid interruptions.
+You don't need to. Long-lived tokens are valid for 60 days, and the plugin refreshes the saved token automatically about once a week. Generate a new token only if the settings page shows a refresh error or an expired token. WP-Cron only runs when your site gets visits, so on very low-traffic sites consider a real server cron.
 
 ### Will deleting an imported item delete the Instagram post?
 
