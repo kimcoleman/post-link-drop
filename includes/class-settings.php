@@ -151,12 +151,25 @@ class Settings {
 		$value         = get_option( 'post_link_drop_access_token', '' );
 		$token_expires = (int) get_option( 'post_link_drop_token_expires', 0 );
 		?>
-		<input type="password" name="post_link_drop_access_token" id="post_link_drop_access_token" value="<?php echo esc_attr( $value ); ?>" class="regular-text" autocomplete="off">
+		<input type="password" name="post_link_drop_access_token" id="post_link_drop_access_token" value="<?php echo esc_attr( $value ); ?>" class="regular-text" autocomplete="new-password" data-1p-ignore data-lpignore="true">
 		<p class="description">
 			<?php esc_html_e( 'Your Instagram Graph API long-lived access token. The plugin refreshes it automatically each week. If a refresh fails and the token expires (60 days), generate a new token and paste it here.', 'post-link-drop' ); ?>
 			<a href="https://github.com/kimcoleman/post-link-drop?tab=readme-ov-file#getting-your-instagram-api-credentials" target="_blank" rel="noopener"><?php esc_html_e( 'Learn more', 'post-link-drop' ); ?></a>
 		</p>
 		<?php if ( $value ) : ?>
+			<p class="description">
+				<?php
+				printf(
+					/* translators: 1: First characters of the saved token, 2: Token length. */
+					esc_html__( 'Saved token starts with %1$s… (%2$d characters).', 'post-link-drop' ),
+					'<code>' . esc_html( substr( $value, 0, 4 ) ) . '</code>',
+					(int) strlen( $value )
+				);
+				if ( 0 !== strpos( $value, 'IG' ) ) {
+					echo ' <strong style="color:#d63638;">' . esc_html__( 'This does not look like an Instagram Login token, which starts with "IG".', 'post-link-drop' ) . '</strong>';
+				}
+				?>
+			</p>
 			<p class="description">
 				<?php
 				if ( $token_expires ) {

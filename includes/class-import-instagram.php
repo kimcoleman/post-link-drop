@@ -221,7 +221,9 @@ class Import_Instagram {
 		}
 
 		// Code 190 is an invalid, expired, or revoked token.
-		if ( 190 === $code ) {
+		if ( 190 === $code && false !== stripos( $message, 'Cannot parse access token' ) ) {
+			$message .= ' ' . __( 'The saved token is not a valid Instagram token. Instagram Login tokens start with "IG". Check that your browser did not autofill the field, that the full token was copied, and that it is not a Facebook token (starts with "EAA").', 'post-link-drop' );
+		} elseif ( 190 === $code ) {
 			$message .= ' ' . __( 'Reconnect needed: confirm your Instagram account still has an accepted Instagram Tester role (if the app is in Development mode) and has not removed the app under Apps and websites, then generate a new token.', 'post-link-drop' );
 		}
 
